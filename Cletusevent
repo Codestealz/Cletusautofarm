@@ -1,0 +1,115 @@
+
+local KEEP_TOOL_NAME = "spawnEggDog" 
+local ISLAND_ID = "3904b59d-3008-4ddd-b54b-2cd5eae9a97f-island"
+local CHEST_NAME = "diamondChestT2"
+local JOIN_CODE = "GPWNG"
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local LocalPlayer = Players.LocalPlayer
+
+local NetManaged = ReplicatedStorage:WaitForChild("rbxts_include")
+	:WaitForChild("node_modules")
+	:WaitForChild("@rbxts")
+	:WaitForChild("net")
+	:WaitForChild("out")
+	:WaitForChild("_NetManaged")
+
+local resetCounter = 5 
+
+
+local function isOnTargetIsland()
+	return workspace:FindFirstChild("Islands")
+		and workspace.Islands:FindFirstChild(ISLAND_ID) ~= nil
+end
+
+local function joinIsland()
+	local args = {{joinCode = JOIN_CODE}}
+	NetManaged.VISIT_ONLINE_ISLAND:InvokeServer(unpack(args))
+	print("[INFO] Joined island with code:", JOIN_CODE)
+end
+
+local function dropAllTools()
+	local char = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+	local humanoid = char:WaitForChild("Humanoid")
+	for _, tool in ipairs(LocalPlayer.Backpack:GetChildren()) do
+		if tool:IsA("Tool") and tool.Name ~= KEEP_TOOL_NAME then
+			humanoid:EquipTool(tool)
+			task.wait(0.3)
+			local args = {{player_tracking_category = "join_from_web", tool = tool, amount = 1}}
+			NetManaged.CLIENT_DROP_TOOL_REQUEST:InvokeServer(unpack(args))
+			print("[INFO] Dropped:", tool.Name)
+		end
+	end
+	local equipped = char:FindFirstChildOfClass("Tool")
+	if equipped and equipped.Name ~= KEEP_TOOL_NAME then
+		local args = {{player_tracking_category = "join_from_web", tool = equipped, amount = 1}}
+		NetManaged.CLIENT_DROP_TOOL_REQUEST:InvokeServer(unpack(args))
+		print("[INFO] Dropped:", equipped.Name)
+	end
+end
+
+local function depositTool()
+	local char = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+	local tool = char:FindFirstChild(KEEP_TOOL_NAME) or LocalPlayer.Backpack:FindFirstChild(KEEP_TOOL_NAME)
+	if tool then
+		local chest = workspace.Islands[ISLAND_ID].Blocks[CHEST_NAME]
+		local args = {{chest = chest, player_tracking_category = "join_from_web", amount = 1, tool = tool, action = "deposit"}}
+		NetManaged.CLIENT_CHEST_TRANSACTION:InvokeServer(unpack(args))
+		print("[INFO] Deposited 1:", tool.Name)
+	end
+end
+
+local function loadProfile()
+	local args = {2}
+	NetManaged.LoadProfile:FireServer(unpack(args))
+	print("[INFO] Profile switched")
+end
+
+local function resetProfile()
+	local args = {resetCounter}
+	NetManaged.ResetProfile:InvokeServer(unpack(args))
+	print("[INFO] Reset profile with arg:", resetCounter)
+	resetCounter += 1
+	if resetCounter > 10000 then
+		resetCounter = 5
+	end
+end
+
+local function createProfile()
+	local args = {false, false}
+	NetManaged.CreateProfile:FireServer(unpack(args))
+	print("[INFO] Created new profile")
+end
+
+task.spawn(function()
+	while true do
+		-- step 1: join island if not already there
+		if not isOnTargetIsland() then
+			joinIsland()
+			repeat task.wait(2) until isOnTargetIsland()
+		end
+
+		-- step 2: drop all except keep tool
+		dropAllTools()
+
+		-- step 3: deposit keep tool into chest
+		depositTool()
+
+		-- step 4: switch + reset profile
+		loadProfile()
+		task.wait(1)
+		resetProfile()
+		task.wait(1)
+
+		-- step 5: create a fresh profile
+		createProfile()
+		task.wait(2) -- small delay
+
+		-- step 6: rejoin join code for next cycle
+		if not isOnTargetIsland() then
+			joinIsland()
+			repeat task.wait(2) until isOnTargetIsland()
+		end
+	end
+end)
